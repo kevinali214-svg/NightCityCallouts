@@ -1,4 +1,4 @@
--- Street Events :: gang fight
+-- Night City Callouts :: gang fight
 -- Two gangs from the district shoot it out. They leave the player alone while they fight each other;
 -- once one side is wiped out, the winners turn on the player. Done when every fighter is down and the
 -- player was close enough to have been part of it.
@@ -70,7 +70,7 @@ local function CountKills(ev)
     ev.counted = ev.counted or {}
     for _, list in ipairs({ ev.sideA, ev.sideB }) do
         for _, id in ipairs(list) do
-            local key = tostring(id.hash or id)
+            local key = tostring(id)
             if not ev.counted[key] and World.Downed(ev, id) then
                 ev.counted[key] = true
                 if World.PlayerGotThem(id) then ev.playerKills = ev.playerKills + 1 end
@@ -81,7 +81,7 @@ end
 
 function GangFight.Update(ev)
     if ev.phase == "setup" then
-        if not World.AllReady(ev.ids, ev.started) then return end
+        if not World.AllReady(ev.ids) then return end
         ev.sideA, ev.sideB = World.Present(ev.sideA), World.Present(ev.sideB)
         if #ev.sideA == 0 or #ev.sideB == 0 then return "failed", "one of the gangs never showed up." end
         for _, a in ipairs(ev.sideA) do
@@ -126,6 +126,13 @@ function GangFight.Update(ev)
         return "completed", "street cleared."
     end
     ev.stage = ev.phase == "fighting" and string.format("%d vs %d", #a, #b) or string.format("%d left", left)
+end
+
+---The tracker's objective line.
+function GangFight.Objective(ev)
+    if ev.phase == "fighting" then return "Gangs fighting  " .. string.upper(ev.stage or ""), ev.anchor end
+    if ev.phase == "mop up" then return "Finish the survivors  " .. string.upper(ev.stage or ""), nil end
+    return "Reach the gang fight", ev.anchor
 end
 
 function GangFight.Payout(ev)

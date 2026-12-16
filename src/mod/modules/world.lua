@@ -1,4 +1,4 @@
--- Street Events :: world
+-- Night City Callouts :: world
 -- Every game call the events make, in one place and protected. Events never hold entity handles:
 -- they keep EntityIDs and look the handle up again with World.Resolve each time.
 --
@@ -9,10 +9,18 @@ local Core = require("modules/core")
 
 local World = {
     hasCodeware = false,
-    TAG = "StreetEvents",
+    TAG = "NightCityCallouts",
+    LEGACY_TAGS = { "StreetEvents" },   -- the mod's name up to 0.1.0: swept too, never used for new spawns
 }
 
 -- Basics -----------------------------------------------------------------------------------------------
+
+---The EntityID behind a spawn slot (nil until it is created), or the value itself.
+local function Id(x)
+    if type(x) == "table" and x.slot then return x.id end
+    return x
+end
+World.Id = Id
 
 local function DES()
     local ok, sys = pcall(function() return Game.GetDynamicEntitySystem() end)
@@ -31,6 +39,7 @@ function World.Available()
 end
 
 function World.Resolve(id)
+    id = Id(id)
     if id == nil then return nil end
     local ok, ent = pcall(function() return Game.FindEntityByID(id) end)
     if not ok or ent == nil then return nil end
@@ -163,16 +172,49 @@ function World.Around(pos, radius)
 end
 
 -- Spawning ---------------------------------------------------------------------------------------------
+-- Spawns are queued. World.Spawn returns a slot at once and the entity is created later, from
+-- World.Tick, one every SPAWN_GAP seconds (a burst of CreateEntity calls is how a crash looked in game).
+-- Every World function takes a slot or an EntityID.
+--
+-- Codeware creates entities asynchronously, and what it reports in between is not certain: right after
+-- CreateEntity an id may be "managed" (or nothing at all) without being "spawning" or "spawned" yet.
+-- So, until a slot has once been seen spawned, anything short of "spawned" counts as still being created
+-- for READY_TIMEOUT seconds. An entity is deleted only when it is spawned, or when it was spawned before
+-- and has streamed out, or when it has been ours for DELETE_WAIT seconds without being "spawning".
+-- Deleting one that is still being created is the likely cause of the crash seen in v0.1.0.
 
----Asks Codeware to spawn a record. Returns the EntityID (the entity appears a moment later) or nil.
+local SPAWN_GAP = 0.35      -- seconds between two CreateEntity calls
+local READY_TIMEOUT = 12    -- seconds after creation a spawn may take before an event gives up on it
+local DELETE_WAIT = 15      -- seconds after which a never-spawned (but not spawning) entity may be deleted
+
+local GIVE_UP = 120         -- seconds a graveyard entry may wait (stuck "spawning") before it is left to the next sweep
+
+-- Every age above is measured on this clock, which only runs while the game does (not paused, a save
+-- loaded): a long look at the map must not make an entity still being created look old.
+World.clock = 0
+
+local queue = {}            -- slots waiting for CreateEntity, oldest first
+local graveyard = {}        -- { id, created, seenReady } waiting to be deleted safely
+local lastCreate = -math.huge
+World.stats = { created = 0, failed = 0, deleted = 0 }
+
+---Queues a spawn of `record` at `pos`. Returns a slot (an id comes later), or nil without Codeware.
 function World.Spawn(record, pos, yawDeg)
+    if not DES() or type(record) ~= "string" or type(pos) ~= "table" then return nil end
+    local slot = { slot = true, record = record, pos = { x = pos.x, y = pos.y, z = pos.z }, yaw = yawDeg or math.random(0, 359) }
+    table.insert(queue, slot)
+    return slot
+end
+
+local function Create(slot)
     local sys = DES()
-    if not sys then return nil end
+    slot.createdAt = World.clock
+    if not sys then slot.failed = true return end
     local ok, id = pcall(function()
         local spec = DynamicEntitySpec.new()
-        spec.recordID = TweakDBID.new(record)
-        spec.position = Vec(pos)
-        spec.orientation = EulerAngles.ToQuat(EulerAngles.new(0, 0, yawDeg or math.random(0, 359)))
+        spec.recordID = TweakDBID.new(slot.record)
+        spec.position = Vec(slot.pos)
+        spec.orientation = EulerAngles.ToQuat(EulerAngles.new(0, 0, slot.yaw))
         spec.tags = { World.TAG }
         spec.persistState = false   -- nothing of ours ends up in save files
         spec.persistSpawn = false
@@ -180,42 +222,162 @@ function World.Spawn(record, pos, yawDeg)
         spec.spawnInView = true
         return sys:CreateEntity(spec)
     end)
-    if not ok then Core.LogOnce("Spawn " .. tostring(record) .. " failed: " .. tostring(id)) return nil end
-    return id
+    if not ok or id == nil then
+        slot.failed = true
+        World.stats.failed = World.stats.failed + 1
+        Core.LogOnce("Spawn " .. tostring(slot.record) .. " refused: " .. tostring(ok and "no id" or id))
+        return
+    end
+    slot.id = id
+    World.stats.created = World.stats.created + 1
+    if Core.config and Core.config.data.debugLog then Core.Log("info", "Spawned " .. slot.record) end
 end
 
-function World.Despawn(id)
+---Codeware's own view of an EntityID: "ready", "spawning", "streamed" (managed, not spawned) or "none".
+local function RawState(id)
     local sys = DES()
-    if not sys or id == nil then return end
-    pcall(function() sys:DeleteEntity(id) end)
-end
-
----Deletes everything this mod ever spawned (session start, shutdown, "cancel all").
-function World.DespawnAll()
-    local sys = DES()
-    if not sys then return end
-    pcall(function() sys:DeleteTagged(CName.new(World.TAG)) end)
-end
-
----"spawning" while Codeware is still creating it, "ready" when it exists, "gone" when it never will.
-function World.SpawnState(id)
-    local sys = DES()
-    if not sys or id == nil then return "gone" end
+    if not sys or id == nil then return "none" end
     local okS, spawned = pcall(function() return sys:IsSpawned(id) end)
     if okS and spawned == true then return "ready" end
     local okP, pending = pcall(function() return sys:IsSpawning(id) end)
     if okP and pending == true then return "spawning" end
-    -- Streamed out (player drove away) counts as still there: the director's distance check handles it.
     local okM, managed = pcall(function() return sys:IsManaged(id) end)
     if okM and managed == true then return "streamed" end
-    return "gone"
+    return "none"
 end
 
----True once every id has spawned, or `timeout` seconds after `since` (whatever made it by then is used).
-function World.AllReady(ids, since, timeout)
-    if Core.time - since > (timeout or 10) then return true end
-    for _, id in ipairs(ids) do
-        if World.SpawnState(id) == "spawning" then return false end
+---"queued", "spawning", "ready", "streamed" (spawned before, now out of range) or "gone".
+function World.SpawnState(x)
+    if type(x) == "table" and x.slot then
+        if x.failed or (x.cancelled and not x.id) then return "gone" end
+        if not x.id then return "queued" end
+        local st = RawState(x.id)
+        if st == "ready" then x.seenReady = true return "ready" end
+        if st == "spawning" then return "spawning" end
+        -- Never seen spawned yet: still being created, whatever else Codeware says, for a while.
+        if not x.seenReady and World.clock - (x.createdAt or 0) < READY_TIMEOUT then return "spawning" end
+        return st == "none" and "gone" or st
+    end
+    local st = RawState(x)
+    return st == "none" and "gone" or st
+end
+
+---Deletes an entity safely: a queued one is just dropped, a created one waits in the graveyard until
+---it is safe to delete.
+function World.Despawn(x)
+    if x == nil then return end
+    local entry = { created = World.clock, seenReady = false }
+    if type(x) == "table" and x.slot then
+        x.cancelled = true
+        if not x.id then return end
+        if x.id and RawState(x.id) == "ready" then x.seenReady = true end
+        entry.id, entry.created, entry.seenReady = x.id, x.createdAt or World.clock, x.seenReady == true
+    else
+        entry.id = x
+    end
+    table.insert(graveyard, entry)
+end
+
+local function Delete(id)
+    local sys = DES()
+    if sys then pcall(function() sys:DeleteEntity(id) end) end
+    World.stats.deleted = World.stats.deleted + 1
+end
+
+---"delete" now, "wait", or "drop" (nothing left to delete).
+local function Verdict(g)
+    local st = RawState(g.id)
+    if st == "ready" then return "delete" end
+    local age = World.clock - g.created
+    if st == "spawning" then                     -- never while Codeware is creating it
+        if age > GIVE_UP then return "drop" end  -- stuck: leave it to the next session / mod load sweep
+        return "wait"
+    end
+    local old = age > DELETE_WAIT
+    if st == "streamed" then
+        if g.seenReady or old then return "delete" end
+        return "wait"
+    end
+    if old then return "drop" end                -- "none" for a long time: nothing there to delete
+    return "wait"
+end
+
+---Deletes everything this mod spawned (a save was loaded, or the mod is unloading). Queued spawns are
+---dropped. Spawned entities go at once; anything that might still be being created is handed to the
+---graveyard, or, when the mod is unloading (`unloading`), left alone: nothing is persisted, and the
+---next sweep (the next session or mod load) takes it.
+function World.DespawnAll(unloading)
+    for _, slot in ipairs(queue) do slot.cancelled = true end
+    queue = {}
+    local sys = DES()
+    if not sys then graveyard = {} return end
+    -- Everything tagged as ours, including what an earlier load of the mod (before Reload All Mods) made.
+    local ids, anyTagged = {}, false
+    for _, tag in ipairs({ World.TAG, unpack(World.LEGACY_TAGS) }) do
+        local okT, tagged = pcall(function() return sys:GetTaggedIDs(CName.new(tag)) end)
+        if okT and type(tagged) == "table" then
+            anyTagged = true
+            if tag ~= World.TAG and #tagged > 0 then
+                Core.LogOnce("Found NPCs from the old Street Events mod. If mods\\StreetEvents is still installed, delete it: the two must not run together.")
+            end
+            for _, id in ipairs(tagged) do table.insert(ids, { id = id, created = World.clock, seenReady = false }) end
+        end
+    end
+    if not anyTagged then
+        for _, g in ipairs(graveyard) do table.insert(ids, g) end
+    end
+    graveyard = {}
+    for _, g in ipairs(ids) do
+        if RawState(g.id) == "ready" then
+            Delete(g.id)
+        elseif not unloading then
+            table.insert(graveyard, g)
+        end
+    end
+end
+
+local graveTick = 0
+---Called every update: creates the next queued spawn and deletes what is safe to delete.
+function World.Tick(dt)
+    -- Nothing is created or deleted, and no age grows, while paused or with no save loaded (main menu,
+    -- loading): the next session's sweep picks up whatever is left.
+    if World.Paused() or not Core.inGame or not Core.Player() then return end
+    World.clock = World.clock + (dt or 0)
+    if #queue > 0 and World.clock - lastCreate >= SPAWN_GAP then
+        local slot = table.remove(queue, 1)
+        if not slot.cancelled then
+            lastCreate = World.clock
+            Create(slot)
+        end
+    end
+    graveTick = graveTick + (dt or 0)
+    if #graveyard == 0 or graveTick < 0.25 then return end
+    graveTick = 0
+    for i = #graveyard, 1, -1 do
+        local g = graveyard[i]
+        local verdict = Verdict(g)
+        if verdict == "delete" then
+            Delete(g.id)
+            table.remove(graveyard, i)
+        elseif verdict == "drop" then
+            table.remove(graveyard, i)
+        end
+    end
+end
+
+function World.Pending()
+    return #queue, #graveyard
+end
+---True once no slot is queued or still being created (one that never comes is given up on after
+---READY_TIMEOUT seconds). Whatever made it is then used.
+function World.AllReady(ids)
+    for _, x in ipairs(ids) do
+        local st = World.SpawnState(x)
+        if st == "queued" then return false end
+        if st == "spawning" then
+            local created = type(x) == "table" and x.createdAt or nil
+            if not created or World.clock - created < READY_TIMEOUT then return false end
+        end
     end
     return true
 end
@@ -231,12 +393,11 @@ end
 ---streams out or is cleaned up (a missing one that was never seen down still counts as standing).
 function World.Downed(ev, id)
     ev.downed = ev.downed or {}
-    local key = tostring(id.hash or id)
+    local key = tostring(id)
     if ev.downed[key] then return true end
     if World.IsDown(id, false) then ev.downed[key] = true return true end
     return false
 end
-
 ---True when the NPC is dead, defeated or unconscious. A missing (despawned) NPC counts as down only if
 ---`missingIsDown` is set.
 function World.IsDown(id, missingIsDown)
@@ -348,7 +509,8 @@ function World.AddPin(pos, variant)
     local ok, id = pcall(function()
         local data = MappinData.new()
         data.mappinType = TweakDBID.new("Mappins.DefaultStaticMappin")
-        data.variant = gamedataMappinVariant[variant or "ExclamationMarkVariant"]
+        -- The game's own gig-style pins where this patch has them, the plain marker otherwise.
+        data.variant = gamedataMappinVariant[variant or "ExclamationMarkVariant"] or gamedataMappinVariant.ExclamationMarkVariant
         data.visibleThroughWalls = true
         data.active = true
         return Game.GetMappinSystem():RegisterMappin(data, Vec(pos))

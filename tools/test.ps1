@@ -1,4 +1,4 @@
-# Street Events - test
+# Night City Callouts - test
 # 1. compiles every Lua file in src\ with LuaJIT (the engine CET uses)
 # 2. stages src\mod in a temp folder and runs it in a mock CET (tools\mockcet.lua): every event played
 #    to the end, timeout, pause, cancel, scheduler, config; then 5 chaos runs where game calls fail at random.
@@ -23,7 +23,7 @@ $mock = Join-Path $PSScriptRoot "mockcet.lua"
 $failed = 0
 $runs = @("") + (1..5 | ForEach-Object { "$_" })
 foreach ($seed in $runs) {
-    $stage = Join-Path ([IO.Path]::GetTempPath()) ("StreetEvents-test-" + [guid]::NewGuid().ToString("N"))
+    $stage = Join-Path ([IO.Path]::GetTempPath()) ("NightCityCallouts-test-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory $stage | Out-Null
     Copy-Item (Join-Path $src "mod\*") $stage -Recurse
     Push-Location $stage

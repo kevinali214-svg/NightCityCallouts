@@ -1,9 +1,9 @@
--- Street Events :: core
+-- Night City Callouts :: core
 -- Shared state, safe calls, logging, notifications and player helpers.
 
 local Core = {
-    name = "StreetEvents",
-    version = "0.1.0",
+    name = "NightCityCallouts",
+    version = "0.2.0",
     time = 0,              -- seconds since the mod loaded (advanced in onUpdate)
     inGame = false,        -- a save is loaded and the player exists
     overlayOpen = false,
@@ -35,7 +35,7 @@ function Core.Log(kind, text)
         if f then f:write(os.date("%Y-%m-%d %H:%M:%S") .. " " .. kind .. " " .. text .. "\n") f:close() end
     end)
     pcall(function()
-        if kind == "error" then spdlog.error("[StreetEvents] " .. text) else spdlog.info("[StreetEvents] " .. text) end
+        if kind == "error" then spdlog.error("[NightCityCallouts] " .. text) else spdlog.info("[NightCityCallouts] " .. text) end
     end)
 end
 

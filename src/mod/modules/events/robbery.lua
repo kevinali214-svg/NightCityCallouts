@@ -1,4 +1,4 @@
--- Street Events :: robbery in progress
+-- Night City Callouts :: robbery in progress
 -- Two or three gangers from the district's gangs corner a civilian. When the player comes close the
 -- robbers turn on them and the victim runs. Done when every robber is down; the victim surviving pays more.
 
@@ -32,7 +32,7 @@ function Robbery.Start(ev, ctx)
     if #ev.robbers == 0 then return false, "the game refused to spawn the robbers" end
 
     if ctx.pins then
-        local pin = World.AddPin(spot, "ExclamationMarkVariant")
+        local pin = World.AddPin(spot, "ClientInDistressVariant")
         if pin then table.insert(ev.pins, pin) end
     end
     ev.phase, ev.stage = "setup", "setting up"
@@ -57,7 +57,7 @@ end
 
 function Robbery.Update(ev)
     if ev.phase == "setup" then
-        if not World.AllReady(ev.ids, ev.started) then return end
+        if not World.AllReady(ev.ids) then return end
         -- Keep only those that really appeared; a record the game refused would otherwise never go down.
         ev.robbers = World.Present(ev.robbers)
         if ev.victim and not World.Resolve(ev.victim) then ev.victim = nil end
@@ -86,7 +86,15 @@ function Robbery.Update(ev)
         ev.victimSaved = ev.victim ~= nil and not World.IsDown(ev.victim, false)
         return "completed", ev.victimSaved and "victim saved." or "robbers down."
     end
+    ev.left = left
     if ev.phase == "fight" then ev.stage = string.format("fight (%d left)", left) end
+end
+
+---The tracker's objective line.
+function Robbery.Objective(ev)
+    if ev.phase == "fight" then return string.format("Take down the robbers  %d left", ev.left or 0), nil end
+    if ev.phase == "robbing" then return ev.victim and "Save the victim" or "Stop the robbers", ev.anchor end
+    return "Reach the robbery", ev.anchor
 end
 function Robbery.Payout(ev)
     local money = Robbery.baseMoney + #ev.robbers * 150

@@ -1,4 +1,4 @@
--- Street Events :: config
+-- Night City Callouts :: config
 -- Settings saved to config.json next to init.lua. Unknown keys are dropped, missing keys get their
 -- default, and every number is clamped to its range, so a hand-edited or old file cannot break the mod.
 
@@ -28,8 +28,30 @@ local SCHEMA = {
     credMultiplier   = { 1.0, 0.0, 5.0 },
     spawnDistance    = { 45, 25, 80 },       -- metres from the player
     suppressInCombat = { true },
-    debugLog         = { false },
+    -- In-world HUD (ink widgets on the game's HUD layer)
+    hudEnabled       = { true },
+    hudBanner        = { true },         -- callout banner when an event starts
+    hudTracker       = { true },         -- tracker under the quest tracker while an event runs
+    hudToasts        = { true },         -- result toast with eddies and street cred
+    hudSounds        = { true },
+    hudScale         = { 1.0, 0.6, 1.6 },
+    hudOffsetX       = { 0, -800, 800 },  -- pixels at 1080p, scaled with the screen
+    hudOffsetY       = { 0, -500, 500 },
+    debugLog         = { true },       -- on for the 0.1.x test builds: leaves a trail in live.log
+    configVersion    = { 0, 0, 1000 }, -- bumped by migrations below
 }
+
+-- One-time changes to a saved file. 1: v0.1.1 turns the verbose log on once (crash hunting).
+local CONFIG_VERSION = 1
+local function Migrate(data)
+    local changed = false
+    if (data.configVersion or 0) < 1 then
+        data.debugLog = true
+        changed = true
+    end
+    data.configVersion = CONFIG_VERSION
+    return changed
+end
 Config.SCHEMA = SCHEMA
 
 local function Sanitize(raw)
@@ -39,7 +61,8 @@ local function Sanitize(raw)
         local default, lo, hi = spec[1], spec[2], spec[3]
         local v = raw[key]
         if type(default) == "boolean" then
-            out[key] = (type(v) == "boolean") and v or default
+            -- Not `type(v) == "boolean" and v or default`: that turns every false back into the default.
+            if type(v) == "boolean" then out[key] = v else out[key] = default end
         else
             v = tonumber(v)
             if v == nil or v ~= v then v = default end
@@ -73,8 +96,11 @@ function Config.Load()
         Core.Log("warn", "config.json could not be read (" .. tostring(err) .. "); saved it as config.broken.json and using defaults")
     end
     Config.data = Sanitize(raw)
-    -- Write a file on first run, or to replace one that could not be read (its text was kept above).
-    Config.dirty = not exists or raw == nil
+    local migrated = Migrate(Config.data)
+    if migrated and exists and raw ~= nil then Core.Log("info", "Settings upgraded to version " .. CONFIG_VERSION .. " (verbose log turned on)") end
+    -- Write a file on first run, to replace one that could not be read (its text was kept above), or
+    -- after a migration.
+    Config.dirty = not exists or raw == nil or migrated
 end
 
 function Config.Save()
@@ -105,8 +131,18 @@ function Config.Tick()
     if Config.dirty and Core.time - (Config.changedAt or -math.huge) > 1.0 then Config.Save() end
 end
 
+---Puts only the given keys back to their defaults (a settings section's reset button).
+function Config.ResetKeys(keys)
+    for _, key in ipairs(keys) do
+        local spec = SCHEMA[key]
+        if spec then Config.data[key] = spec[1] end
+    end
+    Config.Touch()
+end
+
 function Config.Reset()
     Config.data = Config.Defaults()
+    Config.data.configVersion = CONFIG_VERSION
     Config.Touch()
 end
 

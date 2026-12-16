@@ -1,4 +1,4 @@
-# Street Events v0.1 - what to check in game
+# Night City Callouts v0.2 - what to check in game
 
 The mock tests (`tools\test.ps1`) cover the logic: scheduling, every event through to payout, timeouts,
 pause, cancel, clean-up and random API failures. They cannot show what the game does with the calls.
@@ -7,12 +7,12 @@ These checks need a person in the game.
 Before you start:
 1. Run `powershell -ExecutionPolicy Bypass -File tools\deploy.ps1`.
 2. Start the game and load a save in the open city.
-3. Open the CET overlay. You should see the **Street Events 0.1.0** window, and the CET console should
+3. Open the CET overlay. You should see the **Night City Callouts 0.2.0** window, and the CET console should
    show no red errors.
-4. Keep `bin\x64\plugins\cyber_engine_tweaks\mods\StreetEvents\live.log` open. It is readable while the
+4. Keep `bin\x64\plugins\cyber_engine_tweaks\mods\NightCityCallouts\live.log` open. It is readable while the
    game runs.
 
-Use **Debug > Start ... now** for each event, so you do not wait for the timer.
+Use **Debug > Start ...** for each event, so you do not wait for the timer.
 
 ## Things only the game can confirm (calls we could not see working yet)
 1. **Street cred is paid.** Finish any event. The street cred bar should rise by the amount in the HUD
@@ -26,8 +26,23 @@ Use **Debug > Start ... now** for each event, so you do not wait for the timer.
    - The marker goes away when the event ends.
    - The courier marker moves to the drop point after pickup.
    - live.log has no "Map pin failed".
-3. **HUD messages show.** The yellow warning line should say things like "Robbery in progress nearby:
-   ...".
+3. **In-world HUD (new in 0.2).** Close the CET overlay for these; the HUD must not need it.
+   - live.log says "HUD: ... widgets added to the game's HUD layer", not "using the overlay fallback".
+   - Starting an event shows a banner near the top centre: red label "NEW CALLOUT // <district>", the
+     event in large letters, the reward in cyan. It slides in, stays about 4 s and fades out, with a sound.
+   - The tracker sits on the right, under the game's quest tracker, without covering it. Check at
+     3440 x 1440. If it overlaps, note the Offset Y that fixes it.
+   - The objective line shows a distance that counts down as you walk to the event.
+   - The countdown bar drains smoothly, turns amber under a quarter of the time and red near the end.
+   - Finishing shows "CALLOUT COMPLETE" with the eddies and street cred. Failing shows "CALLOUT FAILED"
+     and the reason in amber.
+   - The text uses the game's own font (Rajdhani, like the quest tracker), not CET's.
+   - The HUD disappears in the map, the inventory, the pause menu, photo mode and a dialogue scene, and
+     comes back afterwards.
+   - With the overlay open, the settings window shows a preview tracker and banner. Moving **Scale** and
+     **Offset X/Y** moves them live. Each section's **Reset** only resets that section.
+   - Turning **Show the HUD** off: the results come back as the game's yellow warning line instead.
+   - Reload All Mods with an event running leaves no stray panel on screen.
 4. **Robbery:**
    - The robbers stand around the civilian and do not shoot them before you arrive.
    - Within about 25 m they attack you.
@@ -57,7 +72,7 @@ Use **Debug > Start ... now** for each event, so you do not wait for the timer.
 11. Start an event, then load a save. Nothing from the event may remain, and the window shows no active
     event.
 12. Start an event, then use CET's **Reload All Mods**. The spawned NPCs should be removed.
-13. Untick **Street events enabled** during an event. It should be cleaned up at once.
+13. Untick **Callouts enabled** during an event. It should be cleaned up at once.
 14. Open the pause menu or the map for a minute during an event. Its remaining time must not drop.
 15. Change the settings, quit, and restart. The settings should be kept (`config.json` in the mod
     folder).
@@ -71,4 +86,4 @@ Use **Debug > Start ... now** for each event, so you do not wait for the timer.
     - with police heat
     - in combat (default)
 
-    The window's Status line shows "Paused: <reason>" at those times.
+    The window's Status line shows "On hold: <reason>" at those times.

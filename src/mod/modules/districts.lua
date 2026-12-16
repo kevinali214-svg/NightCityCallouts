@@ -1,4 +1,4 @@
--- Street Events :: districts
+-- Night City Callouts :: districts
 -- Where the player is, which gangs run that part of town, and which records spawn as gang members.
 
 local Core = require("modules/core")
@@ -92,6 +92,9 @@ function D.Current()
             rec = parent
         end
     end)
+    if key ~= cache.key and Core.config and Core.config.data.debugLog then
+        Core.Log("info", "District: " .. key .. (key == "Unknown" and " (lookup gave nothing usable)" or ""))
+    end
     cache.key = key
     return key
 end

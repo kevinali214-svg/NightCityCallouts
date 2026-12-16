@@ -1,4 +1,4 @@
--- Street Events
+-- Night City Callouts
 -- Random encounters around the player in Night City: robberies, gang fights and courier jobs that pay
 -- eddies and street cred. Cyber Engine Tweaks mod; spawning needs Codeware.
 --
@@ -9,12 +9,15 @@
 --   modules/districts.lua  where the player is and which gangs live there
 --   modules/director.lua   decides when and which event starts; runs and cleans up active events
 --   modules/events/*.lua   one file per event type
+--   modules/hud.lua        the in-world HUD: callout banner, tracker, result toasts (native ink widgets)
+--   modules/theme.lua, widgets.lua   the settings window's look (Night City Menu style)
 --   modules/ui.lua         the settings window (CET overlay)
 
 local Core = require("modules/core")
 local Config = require("modules/config")
 local World = require("modules/world")
 local Director = require("modules/director")
+local Hud = require("modules/hud")
 local UI = require("modules/ui")
 
 Core.config = Config
@@ -35,7 +38,7 @@ registerForEvent("onInit", function()
     end)
     Core.inGame = Core.Player() ~= nil
     if Core.inGame then Director.OnSessionStart() end
-    Core.Log("info", "Street Events " .. Core.version .. " loaded" .. (World.hasCodeware and "" or " (Codeware not found: events are off)"))
+    Core.Log("info", "Night City Callouts " .. Core.version .. " loaded" .. (World.hasCodeware and "" or " (Codeware not found: events are off)"))
 end)
 
 registerForEvent("onUpdate", function(dt)
@@ -43,13 +46,20 @@ registerForEvent("onUpdate", function(dt)
     Core.time = Core.time + dt
     Core.Try("deferred", Core.RunDeferred)
     Core.Try("config", Config.Tick)
+    Core.Try("spawns", World.Tick, dt)
     Core.Try("director", Director.Update, dt)
+    Core.Try("hud", Hud.Update)
 end)
 
 registerForEvent("onOverlayOpen", function() Core.overlayOpen = true end)
 registerForEvent("onOverlayClose", function() Core.overlayOpen = false end)
 
 registerForEvent("onDraw", function()
+    -- Only when the native HUD could not be set up: the same information in plain overlay windows.
+    if Hud.failed then
+        local ok, err = pcall(Hud.DrawFallback)
+        if not ok then Core.LogOnce("HUD fallback: " .. tostring(err)) end
+    end
     if not Core.overlayOpen then return end
     local ok, err = pcall(UI.Draw)
     if not ok then Core.LogOnce("draw: " .. tostring(err)) end
@@ -58,10 +68,11 @@ end)
 registerForEvent("onShutdown", function()
     -- Reload All Mods / quitting: take everything we spawned with us.
     pcall(Director.CancelAll, "shutdown")
+    pcall(Hud.Unload)
     if Config.dirty then pcall(Config.Save) end
 end)
 
-registerHotkey("StreetEventsCancel", "Cancel active street events", function()
+registerHotkey("NightCityCalloutsCancel", "Cancel active callouts", function()
     Core.Defer("Cancel events", function() Director.CancelAll("cancelled") end)
 end)
 

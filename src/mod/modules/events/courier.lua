@@ -1,4 +1,4 @@
--- Street Events :: courier job
+-- Night City Callouts :: courier job
 -- A runner nearby hands the player a package to take across town. Meet the runner, then deliver to
 -- the recipient at the marker. Sometimes a gang waits at the drop. Pays by the distance covered.
 
@@ -75,7 +75,7 @@ function Courier.Update(ev)
     if not pos then return end
 
     if ev.phase == "setup" then
-        if not World.AllReady(ev.ids, ev.started) then return end
+        if not World.AllReady(ev.ids) then return end
         if not World.Resolve(ev.runner) then return "failed", "the runner never showed up." end
         ev.phase, ev.stage = "pickup", "meet the runner"
         return
@@ -113,7 +113,7 @@ function Courier.Update(ev)
             if math.random() < AMBUSH_CHANCE then Ambush(ev) end
         end
 
-        if ev.ambushers and ev.ambushAt and World.AllReady(ev.ambushers, ev.ambushAt) then
+        if ev.ambushers and ev.ambushAt and World.AllReady(ev.ambushers) then
             for _, id in ipairs(World.Present(ev.ambushers)) do World.Attack(id, "player") end
             Core.Notify(string.format("%s were waiting at the drop.", Districts.GangName(ev.ambushGang)), "warn")
             ev.ambushAt = nil
@@ -133,6 +133,13 @@ end
 
 function Courier.Payout(ev)
     return Courier.baseMoney + math.floor((ev.trip or 0) * PAY_PER_METRE), Courier.baseCred
+end
+
+---The tracker's objective line.
+function Courier.Objective(ev)
+    if ev.phase == "deliver" then return "Deliver the package", ev.drop end
+    if ev.phase == "pickup" then return "Meet the runner", World.Position(ev.runner) or ev.anchor end
+    return "Runner on the way", ev.anchor
 end
 
 return Courier
