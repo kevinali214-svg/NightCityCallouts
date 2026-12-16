@@ -775,14 +775,17 @@ do
     frames(10)
 end
 
--- Config migration: an old file with the verbose log off gets it on once; later choices are kept.
+-- Config: the verbose log is off for new players; a value an older build saved is kept.
 do
-    local f = io.open("config.json", "w") f:write('{"debugLog":false}') f:close()
+    os.remove("config.json")
     Config.Load()
-    check(Config.data.debugLog == true and Config.data.configVersion == 1, "old config gets the verbose log on")
+    check(Config.data.debugLog == false and Config.data.configVersion == 1, "a new install starts with the verbose log off")
+    local f = io.open("config.json", "w") f:write('{"debugLog":true}') f:close()
+    Config.Load()
+    check(Config.data.debugLog == true and Config.data.configVersion == 1, "a 0.1.x config keeps its verbose log setting")
     f = io.open("config.json", "w") f:write('{"debugLog":false,"configVersion":1}') f:close()
     Config.Load()
-    check(Config.data.debugLog == false, "a migrated config keeps the player's choice")
+    check(Config.data.debugLog == false, "a saved choice is kept")
 end
 
 -- Unticked settings survive a save (v0.1.0 turned every false back on).

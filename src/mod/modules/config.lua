@@ -37,18 +37,15 @@ local SCHEMA = {
     hudScale         = { 1.0, 0.6, 1.6 },
     hudOffsetX       = { 0, -800, 800 },  -- pixels at 1080p, scaled with the screen
     hudOffsetY       = { 0, -500, 500 },
-    debugLog         = { true },       -- on for the 0.1.x test builds: leaves a trail in live.log
+    debugLog         = { false },      -- verbose live.log (every scheduler decision); for bug reports
     configVersion    = { 0, 0, 1000 }, -- bumped by migrations below
 }
 
--- One-time changes to a saved file. 1: v0.1.1 turns the verbose log on once (crash hunting).
+-- One-time changes to a saved file, by version. 1: none any more (the 0.1.1 test build switched the
+-- verbose log on here; a value saved since is kept as it is).
 local CONFIG_VERSION = 1
 local function Migrate(data)
-    local changed = false
-    if (data.configVersion or 0) < 1 then
-        data.debugLog = true
-        changed = true
-    end
+    local changed = (data.configVersion or 0) < CONFIG_VERSION
     data.configVersion = CONFIG_VERSION
     return changed
 end

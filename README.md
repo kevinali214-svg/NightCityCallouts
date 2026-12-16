@@ -83,7 +83,8 @@ While the window is open the HUD shows a preview, so you can tune it live.
 - **Time limit** and **spawn distance.**
 - **Eddies payout** and **street cred payout** multipliers, from 0x to 5x.
 - **Messages**, **map pins**, and **no new events in combat.**
-- **Debug:** start any event now, cancel all events, and view a log.
+- **Debug:** start any event now, cancel all events, view a log, and **Verbose log** (off by default;
+  switch it on to put every scheduler decision in `live.log` for a bug report).
 
 The hotkey **Cancel active callouts** can be bound in CET's Bindings tab.
 
@@ -100,33 +101,14 @@ The hotkey **Cancel active callouts** can be bound in CET's Bindings tab.
   - The cooldown now also applies between two event starts.
   - Unticked settings no longer come back on after saving.
   - The Status line shows the current district before the first event.
-  - The verbose log is on for this test build.
-- **0.1.0:** first test build, as Street Events.
+- **0.1.0:** first build, as Street Events.
 
-## Known limits (v0.1)
+## Known limits
 - The robbery victim is scared off with the game's "terror" reaction plus a sprint order. Spawned
   civilians may not always react to it.
 - The courier drop point is picked by distance and direction. Now and then it can land somewhere awkward
   (a rooftop, water). If you cannot reach the recipient, getting within about 12 m of the marker counts
   when no recipient could be placed.
 
-## For developers
-```
-src/mod/init.lua            the file CET loads; events, hotkey
-src/mod/modules/            core, config, world (all game calls), districts, director (scheduler), ui
-src/mod/modules/events/     robbery.lua, gangfight.lua, courier.lua
-tools/test.ps1              LuaJIT compile + mock CET run of every event, plus 5 chaos runs
-tools/deploy.ps1            test, then copy into the game (keeps config.json)
-tools/package.ps1           test, then build dist/NightCityCallouts-<version>.zip (never uploads)
-```
-Rules carried over from Night City Menu:
-- Entities are kept by EntityID and looked up again every time.
-- Every game call is protected.
-- Nothing changes the world while the overlay draws: buttons defer to the next update.
-- Everything spawned carries the `NightCityCallouts` tag and is deleted when the mod shuts down or a save loads.
-
-To add an event, add a file to `modules/events/` with `Start`, `Update` and `Payout` (see the top of
-`director.lua`). Then register it in `director.lua`, add a toggle to `config.lua` and `ui.lua`, and give
-it a weight per district in `districts.lua`.
-
-License: MIT.
+## License
+MIT. See LICENSE.
